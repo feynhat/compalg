@@ -19,6 +19,13 @@ typedef struct {
     QQ *entries;
 } QQMat;
 
+/* Matrix over Z; entries are interpreted modulo some p by the caller */
+typedef struct {
+    size_t nrows;
+    size_t ncols;
+    ZZ *entries;
+} ZZMat;
+
 typedef struct {
     size_t nrows;
     size_t ncols;

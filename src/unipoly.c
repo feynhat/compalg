@@ -1,5 +1,6 @@
 #include <compalg/unipoly.h>
 #include <compalg/nt.h>
+#include <compalg/la.h>
 #include <compalg/utility.h>
 
 #include <stdio.h>
@@ -90,9 +91,9 @@ void Poly_add(Poly *res, const Poly *p, const Poly *q)
 
     for (i = 0; i <= deg; ++i) {
         if (i > p->deg)
-            res->coeffs[i] = q->coeffs[i];
+            res->coeffs[i] = MOD(q->coeffs[i], p->ring->mod);
         else if (i > q->deg)
-            res->coeffs[i] = p->coeffs[i];
+            res->coeffs[i] = MOD(p->coeffs[i], p->ring->mod);
         else
             res->coeffs[i] = MOD(p->coeffs[i] + q->coeffs[i], p->ring->mod);
     }
@@ -108,9 +109,9 @@ void Poly_sub(Poly *res, const Poly *p, const Poly *q)
 
     for (i = 0; i <= deg; ++i) {
         if (i > p->deg)
-            res->coeffs[i] = q->coeffs[i];
+            res->coeffs[i] = MOD(-q->coeffs[i], p->ring->mod);
         else if (i > q->deg)
-            res->coeffs[i] = p->coeffs[i];
+            res->coeffs[i] = MOD(p->coeffs[i], p->ring->mod);
         else
             res->coeffs[i] = MOD(p->coeffs[i] - q->coeffs[i],  p->ring->mod);
     }
@@ -168,22 +169,25 @@ void Poly_div(Poly *q, Poly *r, const Poly *a, const Poly *b)
 
 void Poly_gcd(Poly *res, const Poly *p1, const Poly *p2)
 {
-    Poly q, a, b;
+    Poly q, a, b, r;
     ZZ lead, inv;
+    int d;
 
-    Poly_init(&a, p1->deg, p1->ring);
-    Poly_init(&b, p2->deg, p1->ring);
-    Poly_init(&q, p1->deg, p1->ring);
+    d = MAX(p1->deg, p2->deg);
+    Poly_init(&a, d, p1->ring);
+    Poly_init(&b, d, p1->ring);
+    Poly_init(&q, d, p1->ring);
+    Poly_init(&r, d, p1->ring);
 
     Poly_copy(&a, p1);
     Poly_copy(&b, p2);
 
-    Poly_div(&q, res, &a, &b);
+    Poly_div(&q, &r, &a, &b);
 
-    while (res->deg >= 0) {
+    while (r.deg >= 0) {
         Poly_copy(&a, &b);
-        Poly_copy(&b, res);
-        Poly_div(&q, res, &a, &b);
+        Poly_copy(&b, &r);
+        Poly_div(&q, &r, &a, &b);
     }
 
     /* Monify */
@@ -191,11 +195,75 @@ void Poly_gcd(Poly *res, const Poly *p1, const Poly *p2)
     inv = mod_inv(lead, b.ring->mod);
     Poly_scale(&b, inv, &b);
 
+    /* assume that res has enough capacity to store the gcd */
     Poly_copy(res, &b);
 
-    Poly_free(&q);
     Poly_free(&a);
     Poly_free(&b);
+    Poly_free(&r);
+    Poly_free(&q);
+}
+
+/*
+ * Sylvester matrix of p and q over Z/mod, with entries reduced into
+ * [0, mod).  p and q must be nonzero; deg is their degree mod p.  The
+ * result is a (deg p + deg q) square matrix: deg q shifted rows of p,
+ * then deg p shifted rows of q.
+ */
+void Poly_sylvester(ZZMat *res, const Poly *p, const Poly *q)
+{
+    int m, n, dim, i, k;
+    ZZ mod, c;
+
+    mod = p->ring->mod;
+    m = p->deg;
+    n = q->deg;
+    dim = (m < 0 || n < 0) ? 0 : m + n;
+
+    /* ZZMat_init zero-fills */
+    ZZMat_init(res, (size_t)dim, (size_t)dim);
+    if (dim == 0) {
+        return;
+    }
+    for (i = 0; i < n; ++i) {
+        for (k = 0; k <= m; ++k) {
+            c = p->coeffs[m - k];
+            ZZMat_set(res, i, i + k, MOD(c, mod));
+        }
+    }
+    for (i = 0; i < m; ++i) {
+        for (k = 0; k <= n; ++k) {
+            c = q->coeffs[n - k];
+            ZZMat_set(res, n + i, i + k, MOD(c, mod));
+        }
+    }
+}
+
+ZZ Poly_resultant(const Poly *p, const Poly *q)
+{
+    ZZMat syl;
+    ZZ mod, res;
+
+    mod = p->ring->mod;
+    if (p->deg < 0 || q->deg < 0) {
+        return 0;
+    }
+
+    Poly_sylvester(&syl, p, q);
+    res = ZZMat_det(&syl, mod);
+    ZZMat_free(&syl);
+
+    return res;
+}
+
+void Poly_derivative(Poly *d, const Poly *p)
+{
+    int i;
+
+    /* assume d has enough storage */
+    for (i = 0; i < p->deg; ++i) {
+        d->coeffs[i] = p->coeffs[i + 1];
+    }
 }
 
 void Poly_print(const Poly *p)

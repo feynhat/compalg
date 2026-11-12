@@ -32,6 +32,40 @@ void Monomial_print(const Monomial *mon)
     printf(")");
 }
 
+int Monomial_divides(const Monomial *m, const Monomial *n)
+{
+    size_t i;
+
+    if (m->nvars != n->nvars) {
+        /* error */
+        return -1;
+    }
+
+    for (i = 0; i < m->nvars; ++i) {
+        if (m->expts[i] > n->expts[i])
+            return 0;
+    }
+    return 1;
+}
+
+void Monomial_div(Monomial *d, const Monomial *m, const Monomial *n)
+{
+    size_t i;
+
+    if (m->nvars != n->nvars) {
+        /* error */
+        return;
+    }
+    if (!Monomial_divides(m, n)) {
+        /* error */
+        return;
+    }
+
+    for (i = 0; i < m->nvars; ++i) {
+        d->expts[i] = n->expts[i] - m->expts[i];
+    }
+}
+
 int MO_lex(const Monomial *m1, const Monomial *m2)
 {
     /* assume: m1 and m2 have the same number of variables
@@ -82,7 +116,7 @@ int Monomial_revlex(const Monomial *m1, const Monomial *m2)
 {
     size_t i;
 
-    i = m1->nvars; 
+    i = m1->nvars;
     while (i-- > 0) {
         if (m1->expts[i] < m2->expts[i])
             return 1;
@@ -135,5 +169,5 @@ void Monomial_lcm(Monomial *m, const Monomial *m1, const Monomial *m2)
             m->expts[i] = m1->expts[i];
         else
             m->expts[i] = m2->expts[i];
-    } 
+    }
 }

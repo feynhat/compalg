@@ -28,6 +28,13 @@ void Poly_div(Poly *, Poly *, const Poly *, const Poly *);
 
 void Poly_gcd(Poly *, const Poly *, const Poly *);
 void Poly_xgcd(Poly *, Poly *, const Poly *, const Poly *);
+
+void Poly_sylvester(ZZMat *,const Poly *, const Poly *);
+ZZ Poly_resultant(const Poly *, const Poly *);
+
+void Poly_derivative(Poly *, const Poly *);
+
 void Poly_print(const Poly *);
 
 #endif
+

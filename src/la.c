@@ -1,11 +1,114 @@
-#include <compalg/la.h> 
+#include <compalg/la.h>
 #include <compalg/types.h>
 #include <compalg/rational.h>
+#include <compalg/nt.h>
+#include <compalg/utility.h>
 
 #include <stdlib.h>
 
 /****************************************************************************/
-/* Rational Matrices                                                        */
+/* Integer Matrices (entries taken modulo a prime p where noted)            */
+/****************************************************************************/
+
+/* Entries are initialised to 0. */
+void ZZMat_init(ZZMat *mat, size_t nrows, size_t ncols)
+{
+    mat->nrows = nrows;
+    mat->ncols = ncols;
+
+    mat->entries = (ZZ *)calloc(nrows*ncols, sizeof(ZZ));
+}
+
+void ZZMat_free(ZZMat *mat)
+{
+    mat->nrows = 0;
+    mat->ncols = 0;
+
+    free(mat->entries);
+    mat->entries = NULL;
+}
+
+void ZZMat_set(ZZMat *mat, size_t i, size_t j, ZZ val)
+{
+    mat->entries[i*mat->ncols + j] = val;
+}
+
+ZZ ZZMat_get(const ZZMat *mat, size_t i, size_t j)
+{
+    return mat->entries[i*mat->ncols + j];
+}
+
+/*
+ * Determinant of a square matrix over Z/p, p prime (so that pivots are
+ * invertible).  Gaussian elimination with all arithmetic reduced mod p;
+ * p must be small enough that p*p fits in a ZZ.  The determinant of a
+ * 0x0 matrix is 1.
+ */
+ZZ ZZMat_det(const ZZMat *mat, ZZ mod)
+{
+    ZZMat u;
+    ZZ det, inv, f, t, pivot, tmp;
+    size_t n, i, j, k, r;
+    int negate;
+
+    if (mat->nrows != mat->ncols) {
+        /* error: not a square matrix */
+    }
+
+    n = mat->nrows;
+    ZZMat_init(&u, n, n);
+    for (i = 0; i < n; ++i) {
+        for (j = 0; j < n; ++j) {
+            t = ZZMat_get(mat, i, j);
+            ZZMat_set(&u, i, j, MOD(t, mod));
+        }
+    }
+
+    det = 1 % mod;
+    negate = 0;
+    for (j = 0; j < n; ++j) {
+        for (r = j; r < n; ++r) {
+            if (ZZMat_get(&u, r, j))
+                break;
+        }
+        if (r == n) {
+            /* no pivot in this column: singular */
+            ZZMat_free(&u);
+            return 0;
+        }
+        if (r != j) {
+            negate = !negate;
+            for (k = 0; k < n; ++k) {
+                tmp = ZZMat_get(&u, j, k);
+                ZZMat_set(&u, j, k, ZZMat_get(&u, r, k));
+                ZZMat_set(&u, r, k, tmp);
+            }
+        }
+
+        pivot = ZZMat_get(&u, j, j);
+        det = MOD((det * pivot), mod);
+        inv = mod_inv(pivot, mod);
+        for (i = j + 1; i < n; ++i) {
+            t = ZZMat_get(&u, i, j);
+            if (!t)
+                continue;
+            f = MOD((t * inv), mod);
+            for (k = j; k < n; ++k) {
+                t = ZZMat_get(&u, i, k) - f * ZZMat_get(&u, j, k);
+                ZZMat_set(&u, i, k, MOD(t, mod));
+            }
+        }
+    }
+
+    if (negate)
+        det = MOD((-det), mod);
+    ZZMat_free(&u);
+    
+    return det;
+}
+
+/****************************************************************************/
+/* Rational Matrices                                                       */
 /****************************************************************************/
 
 void QQMat_init(QQMat *mat, size_t nrows, size_t ncols)
@@ -99,15 +202,17 @@ void QQMat_print(const QQMat *mat)
 }
 */
 
-void QQMat_gaussian(QQMat *res, const QQMat *mat)
+/* Row reduces mat into res; returns the number of row swaps performed. */
+static size_t gaussian_swaps(QQMat *res, const QQMat *mat)
 {
-    size_t i, j, i_0, k;
+    size_t i, j, i_0, k, swaps;
     QQ q, r, s, t, u, v, w;
 
     /* QQMat_init(res, mat->nrows, mat->ncols); */
     QQMat_copy(res, mat);
     i = 0;
     j = 0;
+    swaps = 0;
     while (i < res->nrows && j < res->ncols) {
         for (i_0 = i; i_0 < res->nrows; ++i_0) {
             QQMat_get(&q, res, i_0, j);
@@ -115,6 +220,8 @@ void QQMat_gaussian(QQMat *res, const QQMat *mat)
                 break;
         }
         if (i_0 < res->nrows) {
+            if (i_0 != i)
+                ++swaps;
             for (k = 0; k < res->ncols; ++k) {
                 QQMat_get(&q, res, i, k);
                 QQMat_get(&r, res, i_0, k);
@@ -126,7 +233,7 @@ void QQMat_gaussian(QQMat *res, const QQMat *mat)
             continue;
         }
         if (j >= res->ncols) {
-            return;
+            return swaps;
         }
         i_0 = i + 1;
         while (i_0 < res->nrows) {
@@ -147,6 +254,12 @@ void QQMat_gaussian(QQMat *res, const QQMat *mat)
         ++i;
         ++j;
     }
+    return swaps;
+}
+
+void QQMat_gaussian(QQMat *res, const QQMat *mat)
+{
+    gaussian_swaps(res, mat);
 }
 
 void QQMat_solve(QQMat *res, const QQMat *mat, const QQMat *vec)
@@ -180,6 +293,28 @@ void QQMat_solve(QQMat *res, const QQMat *mat, const QQMat *vec)
     }
     QQMat_free(&aug);
     QQMat_free(&rref);
+}
+
+void QQMat_det(QQ *res, const QQMat *mat)
+{
+    QQMat u;
+    QQ d;
+    size_t i, swaps;
+
+    if (mat->nrows != mat->ncols) {
+        /* error: not a square matrix */
+    }
+
+    QQMat_init(&u, mat->nrows, mat->ncols);
+    swaps = gaussian_swaps(&u, mat);
+
+    /* u is upper triangular: det is the product of the diagonal */
+    QQ_set(res, (swaps % 2) ? -1 : 1, 1);
+    for (i = 0; i < u.nrows; ++i) {
+        QQMat_get(&d, &u, i, i);
+        QQ_mul(res, res, &d);
+    }
+    QQMat_free(&u);
 }
 
 void RanZMat(QQMat *res, size_t m, size_t n)

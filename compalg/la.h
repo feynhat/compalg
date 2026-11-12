@@ -7,6 +7,12 @@
 
 #include <stdlib.h>
 
+void ZZMat_init(ZZMat *, size_t, size_t);
+void ZZMat_free(ZZMat *);
+void ZZMat_set(ZZMat *, size_t, size_t, ZZ);
+ZZ ZZMat_get(const ZZMat *, size_t, size_t);
+ZZ ZZMat_det(const ZZMat *, ZZ);
+
 void QQMat_init(QQMat *, size_t, size_t);
 void QQMat_free(QQMat *);
 void QQMat_fromZZ(QQMat *, size_t, size_t, ZZ *);
@@ -20,6 +26,7 @@ void QQMat_get(QQ *, const QQMat *, size_t, size_t);
 void QQMat_mul(QQMat *, const QQMat *, const QQMat *);
 void QQMat_gaussian(QQMat *, const QQMat *);
 void QQMat_solve(QQMat *res, const QQMat *mat, const QQMat *vec);
+void QQMat_det(QQ *, const QQMat *);
 int QQMat_is_inv(const QQMat *);
 void QQMat_hilbert(QQMat *, size_t);
 

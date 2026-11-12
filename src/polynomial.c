@@ -106,13 +106,16 @@ void Polynomial_copy(Polynomial *res, const Polynomial *poly)
 {
     size_t i, j;
 
+    if (res == poly)
+        return;
+
     res->ring = poly->ring;
     Polynomial_realloc(res, poly->nterms);
     res->nterms = poly->nterms;
     for (i = 0; i < poly->nterms; ++i) {
         res->coeffs[i] = poly->coeffs[i];
         for (j = 0; j < poly->ring->nvars; ++j) {
-            res->expts[i * poly->ring->nvars + j] = 
+            res->expts[i * poly->ring->nvars + j] =
                 poly->expts[i * poly->ring->nvars + j];
         }
     }
@@ -127,7 +130,7 @@ void Polynomial_add_monomial(Polynomial *poly, const Monomial *monom, ZZ coeff)
     if (!MOD(coeff, poly->ring->mod))
         return;
 
-   
+
     Monomial_init(&curr, nvars);
     for (i = 0; i < nterms; ++i) {
         for (j = 0; j < nvars; ++j) {
@@ -227,14 +230,7 @@ void Polynomial_in(Monomial *mon, const Polynomial *poly)
    }
    */
 
-/*void Polynomial_div(Polynomial *q, Polynomial *r,
-  const Polynomial * f, const Polynomial *g, size_t k)
-  {
-  Polynomial r, p;
 
-  Polynomial_init(&r, f->ring, f->nterms);
-  Polynomial_zero(&r);
-  }*/
 
 void Polynomial_shift(Polynomial *res, const Monomial *m, const Polynomial *p)
 {
@@ -278,28 +274,83 @@ void Polynomial_scale(Polynomial *res, ZZ factor, const Polynomial *p)
         res->coeffs[i] = MOD(factor * res->coeffs[i], mod);
 }
 
-void Polynomial_add(Polynomial *res, const Polynomial *p1, const Polynomial *p2)
+void Polynomial_monomial(Monomial *m, const Polynomial *p, size_t i)
 {
-    /* warning: this is not aliasiing-safe
-     * avoid Polynomial_add(&p1, &p1, &p2)
-     */
-    size_t i, j, nvars = res->ring->nvars;
-    Monomial m;
+    size_t j;
 
-    if (res->ring != p1->ring || res->ring != p2->ring) {
+    m->nvars = p->ring->nvars;
+    for (j = 0; j < p->ring->nvars; ++j) {
+        m->expts[j] = p->expts[i * p->ring->nvars + j];
+    }
+}
+
+void Polynomial_add(Polynomial *res, const Polynomial *p, const Polynomial *q)
+{
+    size_t i = 0, j = 0, k, nvars = res->ring->nvars;
+    Monomial m, n;
+    Polynomial p1;
+    int cmp = 0;
+
+    if (res->ring != p->ring || res->ring != q->ring) {
         /* error */
         return;
     }
 
-    Polynomial_copy(res, p1);
+    Polynomial_init(&p1, p->ring, p->nterms + q->nterms);
     Monomial_init(&m, nvars);
-    for (i = 0; i < p2->nterms; ++i) {
-        for (j = 0; j < nvars; ++j) {
-            m.expts[j] = p2->expts[i*nvars + j];
+    Monomial_init(&n, nvars);
+    while (i < p->nterms || j < q->nterms) {
+        if (i < p->nterms && j < q->nterms) {
+            Polynomial_monomial(&m, p, i);
+            Polynomial_monomial(&n, q, j);
+            cmp = res->ring->monomial_order(&m, &n);
+            if (cmp > 0) {
+                p1.coeffs[p1.nterms] = p->coeffs[i];
+                for (k = 0; k < nvars; ++k) {
+                    p1.expts[p1.nterms*nvars + k] = m.expts[k];
+                }
+                ++i;
+                ++p1.nterms;
+            } else if (cmp < 0) {
+                p1.coeffs[p1.nterms] = q->coeffs[j];
+                for (k = 0; k < nvars; ++k) {
+                    p1.expts[p1.nterms*nvars + k] = n.expts[k];
+                }
+                ++j;
+                ++p1.nterms;
+            } else {
+                if (MOD(p->coeffs[i] + q->coeffs[j], p->ring->mod)) {
+                    p1.coeffs[p1.nterms] = MOD(p->coeffs[i] + q->coeffs[j], p->ring->mod);
+                    for (k = 0; k < nvars; ++k) {
+                        p1.expts[p1.nterms*nvars + k] = n.expts[k];
+                    }
+                    ++p1.nterms;
+                }
+                ++i;
+                ++j;
+            }
+        } else if (i < p->nterms) {
+            Polynomial_monomial(&m, p, i);
+            p1.coeffs[p1.nterms] = p->coeffs[i];
+            for (k = 0; k < nvars; ++k) {
+                p1.expts[p1.nterms*nvars + k] = m.expts[k];
+            }
+            ++i;
+            ++p1.nterms;
+        } else {
+            Polynomial_monomial(&n, q, j);
+            p1.coeffs[p1.nterms] = q->coeffs[j];
+            for (k = 0; k < nvars; ++k) {
+                p1.expts[p1.nterms*nvars + k] = n.expts[k];
+            }
+            ++j;
+            ++p1.nterms;
         }
-        Polynomial_add_monomial(res, &m, p2->coeffs[i]);
     }
+    Polynomial_copy(res, &p1);
     Monomial_free(&m);
+    Monomial_free(&n);
+    Polynomial_free(&p1);
 }
 
 void Polynomial_sub(Polynomial *res, const Polynomial *p1, const Polynomial *p2)
@@ -317,6 +368,103 @@ void Polynomial_sub(Polynomial *res, const Polynomial *p1, const Polynomial *p2)
     Polynomial_free(&neg);
 }
 
+void Polynomial_mul(Polynomial *res, const Polynomial *p, const Polynomial *q)
+{
+    Polynomial p1, prod;
+    Monomial m;
+    size_t i, j;
+
+    if (res->ring != p->ring || res->ring != q->ring) {
+        /*error*/
+        return;
+    }
+
+    Polynomial_init(&prod, p->ring, p->nterms * q->nterms);
+    Polynomial_init(&p1, p->ring, p->nterms);
+    Monomial_init(&m, q->ring->nvars);
+
+    for (i = 0; i < q->nterms; ++i) {
+        Polynomial_copy(&p1, p);
+        for (j = 0; j < q->ring->nvars; ++j) {
+            m.expts[j] = q->expts[i*q->ring->nvars + j];
+        }
+        Polynomial_shift(&p1, &m, &p1);
+        Polynomial_scale(&p1, q->coeffs[i], &p1);
+        Polynomial_add(&prod, &prod, &p1);
+    }
+    Monomial_free(&m);
+
+    Polynomial_copy(res, &prod);
+
+    Polynomial_free(&p1);
+    Polynomial_free(&prod);
+}
+
+void Polynomial_div(Polynomial *a, Polynomial *r,
+        const Polynomial *f, const Polynomial *g, size_t s, int rem_only)
+{
+    Polynomial p, *cf;
+    size_t i;
+    int div_occurred = 0;
+    Monomial m, n, div_mono;
+    ZZ div_coeff;
+
+    cf = (Polynomial *)malloc(sizeof(Polynomial) * s);
+    for (i = 0; i < s; ++i) {
+        if (!rem_only)
+            Polynomial_zero(a + i);
+        Polynomial_init(cf+i, g->ring, f[i].nterms);
+        Polynomial_copy(cf+i, f+i);
+    }
+
+    Polynomial_zero(r);
+
+    Polynomial_init(&p, g->ring, g->nterms);
+    Polynomial_copy(&p, g);
+
+    Monomial_init(&m, g->ring->nvars);
+    Monomial_init(&n, g->ring->nvars);
+    Monomial_init(&div_mono, g->ring->nvars);
+
+    while (!Polynomial_is_zero(&p)) {
+        i = 0;
+        div_occurred = 0;
+        while (i < s && !div_occurred) {
+            Polynomial_in(&m, f+i);
+            Polynomial_in(&n, &p);
+            if (Monomial_divides(&m, &n)) {
+                Monomial_div(&div_mono, &m, &n);
+                div_coeff = p.coeffs[0] *
+                    mod_inv(f[i].coeffs[0], g->ring->mod);
+                if (!rem_only)
+                    Polynomial_add_monomial(a+i, &div_mono, div_coeff);
+                Polynomial_shift(cf + i, &div_mono, f + i);
+                Polynomial_scale(cf + i, div_coeff, cf+i);
+                Polynomial_sub(&p, &p, cf+i);
+                div_occurred = 1;
+            } else {
+                ++i;
+            }
+        }
+        if (!div_occurred) {
+            Polynomial_in(&n, &p);
+            Polynomial_add_monomial(r, &n, p.coeffs[0]);
+            Polynomial_add_monomial(&p, &n, -p.coeffs[0]);
+        }
+    }
+
+    for (i = 0; i < s; ++i) {
+        Polynomial_free(cf+i);
+    }
+
+    free(cf);
+    Polynomial_free(&p);
+
+    Monomial_free(&m);
+    Monomial_free(&n);
+    Monomial_free(&div_mono);
+}
+
 void Polynomial_S(Polynomial *s, const Polynomial *f, const Polynomial *g)
 {
     Monomial lm1, lm2, lcm;
@@ -328,7 +476,6 @@ void Polynomial_S(Polynomial *s, const Polynomial *f, const Polynomial *g)
         /* error */
         return;
     }
-
 
     Monomial_init(&lm1, s->ring->nvars);
     Monomial_init(&lm2, s->ring->nvars);
@@ -402,10 +549,15 @@ void Polynomial_print(const Polynomial *poly)
         if (poly->coeffs[i] % poly->ring->mod) {
             if (i)
                 printf(" + ");
-            printf("%ld ", MOD(poly->coeffs[i], m));
+            printf("%ld", MOD(poly->coeffs[i], m));
             for (j = 0; j < poly->ring->nvars; ++j) {
-                printf("*");
-                printf("(%s)^%u ", poly->ring->vars[j], poly->expts[offset + j]);
+                if (poly->expts[offset + j]) {
+                    printf("*");
+                    printf("(%s)", poly->ring->vars[j]);
+                    if (poly->expts[offset +j] > 1) {
+                        printf("^%u", poly->expts[offset +j]);
+                    }
+                }
             }
         }
     }

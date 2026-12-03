@@ -170,7 +170,7 @@ void Polynomial_add_monomial(Polynomial *poly, const Monomial *monom, ZZ coeff)
         }
     }
 
-    poly->coeffs[i] = coeff;
+    poly->coeffs[i] = MOD(coeff, poly->ring->mod);
     for (j = 0; j < nvars; ++j) {
         poly->expts[i * nvars + j] = monom->expts[j];
     }

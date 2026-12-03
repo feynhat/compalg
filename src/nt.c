@@ -1,6 +1,7 @@
 #include <compalg/nt.h>
 #include <compalg/types.h>
 #include <compalg/rational.h>
+#include <compalg/utility.h>
 #include <stdio.h>
 #include <math.h>
 
@@ -64,7 +65,7 @@ ZZ mod_inv(ZZ a, ZZ m)
 {
     ZZ g, u, v;
 
-    g = xgcd(&u, &v, a, m, 0);
+    g = xgcd(&u, &v, MOD(a, m), m, 0);
     if (g != 1) {
         /*error: a is not invertible mod m*/
     }

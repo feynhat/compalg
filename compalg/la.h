@@ -7,6 +7,28 @@
 
 #include <stdlib.h>
 
+/* Sparse matrices over Z/pZZ.  Rows keep their nonzero entries in increasing
+ * column order.  Arithmetic in ZZSparseMat_gaussian requires p to be prime
+ * and small enough that products of two residues fit in a ZZ. */
+typedef struct {
+    size_t nentries;
+    size_t cap;
+    size_t *cols;
+    ZZ *entries;
+} ZZSparseRow;
+
+typedef struct {
+    size_t nrows;
+    size_t ncols;
+    ZZSparseRow *rows;
+} ZZSparseMat;
+
+void ZZSparseMat_init(ZZSparseMat *, size_t, size_t);
+void ZZSparseMat_free(ZZSparseMat *);
+void ZZSparseMat_set(ZZSparseMat *, size_t, size_t, ZZ);
+ZZ ZZSparseMat_get(const ZZSparseMat *, size_t, size_t);
+size_t ZZSparseMat_gaussian(ZZSparseMat *, ZZ);
+
 void ZZMat_init(ZZMat *, size_t, size_t);
 void ZZMat_free(ZZMat *);
 void ZZMat_set(ZZMat *, size_t, size_t, ZZ);

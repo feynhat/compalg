@@ -32,6 +32,17 @@ void Monomial_print(const Monomial *mon)
     printf(")");
 }
 
+int Monomial_eq(const Monomial *m, const Monomial *n)
+{
+    size_t i;
+
+    for (i = 0; i < m->nvars; ++i) {
+        if (m->expts[i] != n->expts[i])
+            return 0;
+    }
+    return 1;
+}
+
 int Monomial_divides(const Monomial *m, const Monomial *n)
 {
     size_t i;
@@ -64,6 +75,16 @@ void Monomial_div(Monomial *d, const Monomial *m, const Monomial *n)
     for (i = 0; i < m->nvars; ++i) {
         d->expts[i] = n->expts[i] - m->expts[i];
     }
+}
+
+size_t Monomial_deg (const Monomial *m)
+{
+    size_t i, deg = 0;
+
+    for (i = 0; i < m->nvars; ++i) {
+        deg += m->expts[i];
+    }
+    return deg;
 }
 
 int MO_lex(const Monomial *m1, const Monomial *m2)

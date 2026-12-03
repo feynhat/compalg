@@ -5,6 +5,206 @@
 #include <compalg/utility.h>
 
 #include <stdlib.h>
+#include <string.h>
+
+/****************************************************************************/
+/* Sparse Integer Matrices (entries taken modulo a prime p)                  */
+/****************************************************************************/
+
+/* Return the first position whose column is at least col. */
+static size_t sparse_lower_bound(const ZZSparseRow *row, size_t col,
+        int *found)
+{
+    size_t lo = 0, hi = row->nentries, mid;
+
+    while (lo < hi) {
+        mid = lo + (hi - lo) / 2;
+        if (row->cols[mid] < col)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    *found = lo < row->nentries && row->cols[lo] == col;
+    return lo;
+}
+
+static void sparse_row_reserve(ZZSparseRow *row, size_t nentries)
+{
+    size_t cap;
+
+    if (nentries <= row->cap)
+        return;
+    cap = row->cap ? row->cap : 1;
+    while (cap < nentries)
+        cap *= 2;
+    row->cols = realloc(row->cols, cap * sizeof(size_t));
+    row->entries = realloc(row->entries, cap * sizeof(ZZ));
+    row->cap = cap;
+}
+
+void ZZSparseMat_init(ZZSparseMat *mat, size_t nrows, size_t ncols)
+{
+    size_t i;
+
+    mat->nrows = nrows;
+    mat->ncols = ncols;
+    mat->rows = calloc(nrows, sizeof(ZZSparseRow));
+    for (i = 0; i < nrows; ++i) {
+        mat->rows[i].nentries = 0;
+        mat->rows[i].cap = 0;
+        mat->rows[i].cols = NULL;
+        mat->rows[i].entries = NULL;
+    }
+}
+
+void ZZSparseMat_free(ZZSparseMat *mat)
+{
+    size_t i;
+
+    for (i = 0; i < mat->nrows; ++i) {
+        free(mat->rows[i].cols);
+        free(mat->rows[i].entries);
+    }
+    free(mat->rows);
+    mat->rows = NULL;
+    mat->nrows = 0;
+    mat->ncols = 0;
+}
+
+void ZZSparseMat_set(ZZSparseMat *mat, size_t i, size_t j, ZZ val)
+{
+    ZZSparseRow *row = mat->rows + i;
+    size_t pos;
+    int found;
+
+    pos = sparse_lower_bound(row, j, &found);
+    if (!val) {
+        if (found) {
+            memmove(row->cols + pos, row->cols + pos + 1,
+                    (row->nentries - pos - 1) * sizeof(size_t));
+            memmove(row->entries + pos, row->entries + pos + 1,
+                    (row->nentries - pos - 1) * sizeof(ZZ));
+            --row->nentries;
+        }
+        return;
+    }
+    if (found) {
+        row->entries[pos] = val;
+        return;
+    }
+
+    sparse_row_reserve(row, row->nentries + 1);
+    memmove(row->cols + pos + 1, row->cols + pos,
+            (row->nentries - pos) * sizeof(size_t));
+    memmove(row->entries + pos + 1, row->entries + pos,
+            (row->nentries - pos) * sizeof(ZZ));
+    row->cols[pos] = j;
+    row->entries[pos] = val;
+    ++row->nentries;
+}
+
+ZZ ZZSparseMat_get(const ZZSparseMat *mat, size_t i, size_t j)
+{
+    const ZZSparseRow *row = mat->rows + i;
+    size_t pos;
+    int found;
+
+    pos = sparse_lower_bound(row, j, &found);
+    return found ? row->entries[pos] : 0;
+}
+
+static void sparse_row_scale(ZZSparseRow *row, ZZ factor, ZZ mod)
+{
+    size_t i;
+
+    for (i = 0; i < row->nentries; ++i)
+        row->entries[i] = MOD(factor * row->entries[i], mod);
+}
+
+/* target += factor * source.  The two rows must be distinct. */
+static void sparse_row_add(ZZSparseRow *target, const ZZSparseRow *source,
+        ZZ factor, ZZ mod)
+{
+    size_t i = 0, j = 0, n = 0, cap;
+    size_t *cols;
+    ZZ *entries, val;
+
+    cap = target->nentries + source->nentries;
+    cols = malloc((cap ? cap : 1) * sizeof(size_t));
+    entries = malloc((cap ? cap : 1) * sizeof(ZZ));
+
+    while (i < target->nentries || j < source->nentries) {
+        if (j >= source->nentries
+                || (i < target->nentries
+                    && target->cols[i] < source->cols[j])) {
+            val = target->entries[i];
+            cols[n] = target->cols[i];
+            ++i;
+        } else if (i >= target->nentries
+                || source->cols[j] < target->cols[i]) {
+            val = MOD(factor * source->entries[j], mod);
+            cols[n] = source->cols[j];
+            ++j;
+        } else {
+            val = MOD(target->entries[i] + factor * source->entries[j], mod);
+            cols[n] = target->cols[i];
+            ++i;
+            ++j;
+        }
+        if (val) {
+            entries[n] = val;
+            ++n;
+        }
+    }
+
+    free(target->cols);
+    free(target->entries);
+    target->cols = cols;
+    target->entries = entries;
+    target->nentries = n;
+    target->cap = cap;
+}
+
+/* Reduce to reduced row-echelon form with monic pivots; return the rank. */
+size_t ZZSparseMat_gaussian(ZZSparseMat *mat, ZZ mod)
+{
+    size_t i, j, col, rank = 0, pivot;
+    ZZ val, inv;
+
+    for (i = 0; i < mat->nrows; ++i) {
+        for (j = 0; j < mat->rows[i].nentries; ++j) {
+            mat->rows[i].entries[j] = MOD(mat->rows[i].entries[j], mod);
+        }
+    }
+
+    for (col = 0; col < mat->ncols && rank < mat->nrows; ++col) {
+        pivot = rank;
+        while (pivot < mat->nrows
+                && !ZZSparseMat_get(mat, pivot, col))
+            ++pivot;
+        if (pivot == mat->nrows)
+            continue;
+
+        if (pivot != rank) {
+            ZZSparseRow tmp = mat->rows[pivot];
+            mat->rows[pivot] = mat->rows[rank];
+            mat->rows[rank] = tmp;
+        }
+
+        inv = mod_inv(ZZSparseMat_get(mat, rank, col), mod);
+        sparse_row_scale(mat->rows + rank, inv, mod);
+        for (i = 0; i < mat->nrows; ++i) {
+            if (i == rank)
+                continue;
+            val = ZZSparseMat_get(mat, i, col);
+            if (val)
+                sparse_row_add(mat->rows + i, mat->rows + rank,
+                        MOD(-val, mod), mod);
+        }
+        ++rank;
+    }
+    return rank;
+}
 
 /****************************************************************************/
 /* Integer Matrices (entries taken modulo a prime p where noted)            */

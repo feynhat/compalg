@@ -165,44 +165,95 @@ static void sparse_row_add(ZZSparseRow *target, const ZZSparseRow *source,
     target->cap = cap;
 }
 
-/* Reduce to reduced row-echelon form with monic pivots; return the rank. */
+/* Subtract pivot rows from row until none of its entries from position pos on
+ * lies in a pivot column.  pivot_of[c] is the row of mat whose leading entry,
+ * a 1, is in column c, or mat->nrows if there is none; it must never be row
+ * itself.  A pivot row has no entries left of its pivot, so each subtraction
+ * leaves the entries before pos alone and removes the entry at pos. */
+static void sparse_row_reduce(ZZSparseRow *row, size_t pos,
+        const ZZSparseMat *mat, const size_t *pivot_of, ZZ mod)
+{
+    size_t p;
+
+    while (pos < row->nentries) {
+        p = pivot_of[row->cols[pos]];
+        if (p == mat->nrows)
+            ++pos;
+        else
+            sparse_row_add(row, mat->rows + p, MOD(-row->entries[pos], mod),
+                    mod);
+    }
+}
+
+/*
+ * Reduce to reduced row-echelon form with monic pivots; return the rank.
+ *
+ * Rows are taken one at a time and reduced by the pivot rows found so far.  A
+ * row with anything left becomes a pivot row for the column of its first
+ * entry.  Afterwards the pivot rows are reduced by one another, then sorted by
+ * pivot column with the zero rows after them.  The work done is proportional
+ * to the entries touched, not to the size of the matrix.
+ */
 size_t ZZSparseMat_gaussian(ZZSparseMat *mat, ZZ mod)
 {
-    size_t i, j, col, rank = 0, pivot;
-    ZZ val, inv;
+    size_t i, j, n, col, rank = 0;
+    size_t *pivot_of;
+    ZZSparseRow *row, *sorted;
+    ZZ val;
+
+    pivot_of = malloc((mat->ncols ? mat->ncols : 1) * sizeof(size_t));
+    for (col = 0; col < mat->ncols; ++col)
+        pivot_of[col] = mat->nrows;
 
     for (i = 0; i < mat->nrows; ++i) {
-        for (j = 0; j < mat->rows[i].nentries; ++j) {
-            mat->rows[i].entries[j] = MOD(mat->rows[i].entries[j], mod);
+        row = mat->rows + i;
+
+        /* Reduce the entries modulo mod, dropping any that become zero. */
+        n = 0;
+        for (j = 0; j < row->nentries; ++j) {
+            val = MOD(row->entries[j], mod);
+            if (val) {
+                row->cols[n] = row->cols[j];
+                row->entries[n] = val;
+                ++n;
+            }
+        }
+        row->nentries = n;
+
+        sparse_row_reduce(row, 0, mat, pivot_of, mod);
+        if (row->nentries) {
+            sparse_row_scale(row, mod_inv(row->entries[0], mod), mod);
+            pivot_of[row->cols[0]] = i;
+            ++rank;
         }
     }
 
-    for (col = 0; col < mat->ncols && rank < mat->nrows; ++col) {
-        pivot = rank;
-        while (pivot < mat->nrows
-                && !ZZSparseMat_get(mat, pivot, col))
-            ++pivot;
-        if (pivot == mat->nrows)
-            continue;
-
-        if (pivot != rank) {
-            ZZSparseRow tmp = mat->rows[pivot];
-            mat->rows[pivot] = mat->rows[rank];
-            mat->rows[rank] = tmp;
-        }
-
-        inv = mod_inv(ZZSparseMat_get(mat, rank, col), mod);
-        sparse_row_scale(mat->rows + rank, inv, mod);
-        for (i = 0; i < mat->nrows; ++i) {
-            if (i == rank)
-                continue;
-            val = ZZSparseMat_get(mat, i, col);
-            if (val)
-                sparse_row_add(mat->rows + i, mat->rows + rank,
-                        MOD(-val, mod), mod);
-        }
-        ++rank;
+    /* Clear the entries above each pivot.  Going from the last pivot column to
+     * the first means every pivot row used for a reduction is already fully
+     * reduced, so one pass over each row is enough. */
+    col = mat->ncols;
+    while (col > 0) {
+        --col;
+        if (pivot_of[col] != mat->nrows)
+            sparse_row_reduce(mat->rows + pivot_of[col], 1, mat, pivot_of,
+                    mod);
     }
+
+    /* Pivot rows in order of pivot column, then the zero rows. */
+    sorted = malloc((mat->nrows ? mat->nrows : 1) * sizeof(ZZSparseRow));
+    n = 0;
+    for (col = 0; col < mat->ncols; ++col) {
+        if (pivot_of[col] != mat->nrows)
+            sorted[n++] = mat->rows[pivot_of[col]];
+    }
+    for (i = 0; i < mat->nrows; ++i) {
+        if (!mat->rows[i].nentries)
+            sorted[n++] = mat->rows[i];
+    }
+    free(mat->rows);
+    mat->rows = sorted;
+
+    free(pivot_of);
     return rank;
 }
 

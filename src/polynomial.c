@@ -403,19 +403,19 @@ void Polynomial_mul(Polynomial *res, const Polynomial *p, const Polynomial *q)
 void Polynomial_div(Polynomial *a, Polynomial *r,
         const Polynomial *f, const Polynomial *g, size_t s, int rem_only)
 {
-    Polynomial p, *cf;
+    Polynomial p, q;
     size_t i;
     int div_occurred = 0;
     Monomial m, n, div_mono;
     ZZ div_coeff;
 
-    cf = (Polynomial *)malloc(sizeof(Polynomial) * s);
-    for (i = 0; i < s; ++i) {
-        if (!rem_only)
+    if (!rem_only) {
+        for (i = 0; i < s; ++i)
             Polynomial_zero(a + i);
-        Polynomial_init(cf+i, g->ring, f[i].nterms);
-        Polynomial_copy(cf+i, f+i);
     }
+
+    /* Scratch space for (div_coeff * div_mono) * f[i]; grown as needed. */
+    Polynomial_init(&q, g->ring, 0);
 
     Polynomial_zero(r);
 
@@ -427,37 +427,35 @@ void Polynomial_div(Polynomial *a, Polynomial *r,
     Monomial_init(&div_mono, g->ring->nvars);
 
     while (!Polynomial_is_zero(&p)) {
+        Polynomial_in(&n, &p);
         i = 0;
         div_occurred = 0;
         while (i < s && !div_occurred) {
             Polynomial_in(&m, f+i);
-            Polynomial_in(&n, &p);
             if (Monomial_divides(&m, &n)) {
                 Monomial_div(&div_mono, &m, &n);
                 div_coeff = p.coeffs[0] *
                     mod_inv(f[i].coeffs[0], g->ring->mod);
                 if (!rem_only)
                     Polynomial_add_monomial(a+i, &div_mono, div_coeff);
-                Polynomial_shift(cf + i, &div_mono, f + i);
-                Polynomial_scale(cf + i, div_coeff, cf+i);
-                Polynomial_sub(&p, &p, cf+i);
+                /* Polynomial_shift does not grow its result. */
+                Polynomial_realloc(&q, f[i].nterms);
+                Polynomial_shift(&q, &div_mono, f + i);
+                Polynomial_scale(&q, div_coeff, &q);
+                Polynomial_sub(&p, &p, &q);
                 div_occurred = 1;
             } else {
                 ++i;
             }
         }
         if (!div_occurred) {
-            Polynomial_in(&n, &p);
+            /* p is unchanged, so n is still its leading monomial. */
             Polynomial_add_monomial(r, &n, p.coeffs[0]);
             Polynomial_add_monomial(&p, &n, -p.coeffs[0]);
         }
     }
 
-    for (i = 0; i < s; ++i) {
-        Polynomial_free(cf+i);
-    }
-
-    free(cf);
+    Polynomial_free(&q);
     Polynomial_free(&p);
 
     Monomial_free(&m);

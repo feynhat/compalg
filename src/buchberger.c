@@ -14,8 +14,8 @@
  */
 size_t buchberger(Polynomial **gb, const Polynomial *gen, size_t n)
 {
-    size_t i, j, size = n, added = 0;
-    Polynomial *g, *gb_prime, r, s;
+    size_t i, j, size = n, cap = n;
+    Polynomial *g, r, s;
 
     if (!n) {
         *gb = NULL;
@@ -25,43 +25,36 @@ size_t buchberger(Polynomial **gb, const Polynomial *gen, size_t n)
     Polynomial_init(&r, gen->ring, 0);
     Polynomial_init(&s, gen->ring, 0);
 
-    g = malloc((size + 1)*sizeof(Polynomial));
-    gb_prime = malloc((size)*sizeof(Polynomial));
+    g = malloc(cap * sizeof(Polynomial));
     for (i = 0; i < n; ++i) {
-        Polynomial_init(g + i, gen->ring, 0);
+        Polynomial_init(g + i, gen->ring, gen[i].nterms);
         Polynomial_copy(g + i, gen + i);
-        Polynomial_init(gb_prime + i, gen->ring, 0);
-        Polynomial_copy(gb_prime + i, gen + i);
     }
-    do {
-        gb_prime = realloc(gb_prime, (size + added)*sizeof(Polynomial));
-        for (i = size; i < size + added; ++i) {
-            Polynomial_init(gb_prime + i, gen->ring, 0);
-            Polynomial_copy(gb_prime + i, g + i);
-        }
-        size += added;
-        added = 0;
 
-        for (i = 0; i < size; ++i) {
-            for (j = 0; j < i; ++j) {
-                Polynomial_S(&s, gb_prime + i, gb_prime + j);
-                Polynomial_div(NULL, &r, gb_prime, &s, size, 1);
-                if (!Polynomial_is_zero(&r)) {
-                    g = realloc(g, (size + added + 1) * sizeof(Polynomial));
-                    Polynomial_init(g + size + added, gen->ring, 0);
-                    Polynomial_copy(g + size + added, &r);
-                    ++added;
+    /*
+     * Visit every pair (i, j) with j < i exactly once.  The basis only grows,
+     * and i < size is re-tested after each row, so pairs involving a new
+     * element are visited when i reaches it.  A nonzero remainder joins the
+     * basis at once and is a divisor for every later reduction.
+     */
+    for (i = 1; i < size; ++i) {
+        for (j = 0; j < i; ++j) {
+            Polynomial_S(&s, g + i, g + j);
+            Polynomial_div(NULL, &r, g, &s, size, 1);
+            if (!Polynomial_is_zero(&r)) {
+                if (size == cap) {
+                    cap *= 2;
+                    g = realloc(g, cap * sizeof(Polynomial));
                 }
+                /* g[size] takes over r's storage; r gets fresh storage. */
+                g[size++] = r;
+                Polynomial_init(&r, gen->ring, 0);
             }
         }
-    } while (added);
-    
+    }
+
     Polynomial_free(&r);
     Polynomial_free(&s);
-    for (i = 0; i < size; ++i) {
-        Polynomial_free(gb_prime + i);
-    }
-    free(gb_prime);
 
     *gb = g;
     return size;

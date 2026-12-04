@@ -2,6 +2,8 @@
 #include <compalg/la.h>
 #include <compalg/utility.h>
 
+#include <string.h>
+
 typedef struct {
     size_t i, j;
     Monomial lcm;
@@ -12,7 +14,9 @@ static size_t select(size_t *, const CriticalPair *, size_t);
 static void add_pair(CriticalPair **, size_t *,
         const Polynomial *, size_t, size_t);
 static void multiple(Polynomial *, const Polynomial *, const Monomial *);
-static int seen(Monomial **, size_t *, const Monomial *);
+static size_t find_monomial(const Monomial *, size_t, const Monomial *,
+        MonomialOrder, int *);
+static int seen(Monomial **, size_t *, const Monomial *, MonomialOrder);
 
 static size_t symbolic_preprocessing(Polynomial **, /* F */
         Monomial **, size_t *, /* T */
@@ -177,23 +181,45 @@ static void multiple(Polynomial *res, const Polynomial *f,
     Monomial_free(&m);
 }
 
-/* Add m to Done unless it is already there.  Return nonzero if it was seen. */
-static int seen(Monomial **Done, size_t *nd, const Monomial *m)
+/* Binary search Done[0..nd-1], which is sorted in decreasing order under mo.
+ * Return the position of m, or the position where m would be inserted, and
+ * set *found to nonzero exactly when Done contains m. */
+static size_t find_monomial(const Monomial *Done, size_t nd,
+        const Monomial *m, MonomialOrder mo, int *found)
 {
-    size_t i, j;
+    size_t lo = 0, hi = nd, mid;
 
-    for (i = 0; i < *nd; ++i) {
-        for (j = 0; j < m->nvars; ++j) {
-            if ((*Done)[i].expts[j] != m->expts[j])
-                break;
-        }
-        if (j == m->nvars)
-            return 1;
+    while (lo < hi) {
+        mid = lo + (hi - lo) / 2;
+        if (mo(Done + mid, m) > 0)
+            lo = mid + 1;
+        else
+            hi = mid;
     }
-    (*Done) = realloc(*Done, (*nd + 1) * sizeof(Monomial));
-    Monomial_init(*Done + *nd, m->nvars);
+    *found = lo < nd && mo(Done + lo, m) == 0;
+    return lo;
+}
+
+/* Add m to Done, keeping Done sorted in decreasing order, unless it is
+ * already there.  Return nonzero if it was seen. */
+static int seen(Monomial **Done, size_t *nd, const Monomial *m,
+        MonomialOrder mo)
+{
+    size_t pos, j;
+    int found;
+
+    pos = find_monomial(*Done, *nd, m, mo, &found);
+    if (found)
+        return 1;
+
+    /* Done's capacity is the smallest power of two that is at least *nd, so
+     * the array is full exactly when *nd is zero or a power of two. */
+    if ((*nd & (*nd - 1)) == 0)
+        *Done = realloc(*Done, (*nd ? 2 * *nd : 1) * sizeof(Monomial));
+    memmove(*Done + pos + 1, *Done + pos, (*nd - pos) * sizeof(Monomial));
+    Monomial_init(*Done + pos, m->nvars);
     for (j = 0; j < m->nvars; ++j)
-        (*Done)[*nd].expts[j] = m->expts[j];
+        (*Done)[pos].expts[j] = m->expts[j];
     ++*nd;
     return 0;
 }
@@ -220,14 +246,14 @@ static size_t symbolic_preprocessing(Polynomial **F,
     m.nvars = G->ring->nvars;
     for (i = 0; i < nf; ++i) {
         m.expts = (*F)[i].expts;
-        seen(Done, nd, &m);
+        seen(Done, nd, &m, G->ring->monomial_order);
     }
 
     /* Add one reducer for every other monomial. */
     for (i = 0; i < nf; ++i) {
         for (t = 0; t < (*F)[i].nterms; ++t) {
             m.expts = (*F)[i].expts + t * m.nvars;
-            if (seen(Done, nd, &m))
+            if (seen(Done, nd, &m, G->ring->monomial_order))
                 continue;
             reducer = 0;
 
@@ -256,32 +282,24 @@ static size_t reduction(Polynomial **R, const Polynomial *L, size_t nl,
         const Polynomial *G, size_t ng)
 {
     Polynomial *F;
-    Monomial *Done, m, tmp;
+    Monomial *Done, m;
     ZZSparseMat M;
     size_t nf, nd, nr = 0;
     size_t i, j, k, t, col;
     ZZSparseRow *row;
+    int found;
 
     nf = symbolic_preprocessing(&F, &Done, &nd, L, nl, G, ng);
     m.nvars = G->ring->nvars;
 
-    /* Matrix columns are monomials in decreasing order. */
-    for (i = 1; i < nd; ++i) {
-        tmp = Done[i];
-        j = i;
-        while (j > 0 && G->ring->monomial_order(&tmp, Done + j - 1) > 0) {
-            Done[j] = Done[j - 1];
-            --j;
-        }
-        Done[j] = tmp;
-    }
+    /* Matrix columns are the monomials of Done, which symbolic_preprocessing
+     * keeps in decreasing order and which contains every monomial of F. */
     ZZSparseMat_init(&M, nf, nd);
     for (i = 0; i < nf; ++i) {
         for (t = 0; t < F[i].nterms; ++t) {
             m.expts = F[i].expts + t * m.nvars;
-            col = 0;
-            while (G->ring->monomial_order(&m, Done + col) != 0)
-                ++col;
+            col = find_monomial(Done, nd, &m, G->ring->monomial_order,
+                    &found);
             ZZSparseMat_set(&M, i, col,
                     MOD(F[i].coeffs[t], G->ring->mod));
         }

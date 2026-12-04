@@ -1,14 +1,14 @@
--- The same ideals as the .in files in this directory, for checking
--- buchberger and red_buchberger (src/buchberger.c).
+-- The same ideals as the .in files in this directory, for checking the
+-- reduced bases printed by tests/buchberger_test and tests/f4_gb_test
+-- (buchberger or f4, then reduce_basis from src/gb_reduce.c).
 --
 -- Run from the project root:
 --     M2 --script tests/buchberger/examples.m2
 --
 -- Over a field, gb returns the reduced Groebner basis.  It is printed sorted
 -- by leading monomial, smallest first, in the same format as Polynomial_print
--- (coefficients in 0..p-1, terms written c*(x_i)^e), so each block can be
--- compared line by line with the "Reduced Groebner basis" section printed by
--- tests/buchberger_test.
+-- (coefficients in 0..p-1, terms written c*(x_i)^e).  The tests print the
+-- basis unsorted, so compare the two as sets of lines.
 --
 -- Variables are x_0 > x_1 > x_2, matching the exponent order in the .in files
 -- and the names PolyRing_init gives the first ring it creates.

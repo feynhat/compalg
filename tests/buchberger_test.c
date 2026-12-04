@@ -6,6 +6,7 @@
 #include <compalg/polynomial.h>
 #include <compalg/parser.h>
 #include <compalg/buchberger.h>
+#include <compalg/gb_reduce.h>
 
 int main(void)
 {
@@ -35,9 +36,10 @@ int main(void)
 
     start = clock();
     ng = buchberger(&g, gen, n);
+    ng = reduce_basis(g, ng);
     end = clock();
 
-    printf("Groebner basis (%lu elements):\n", (unsigned long)ng);
+    printf("Reduced Groebner basis (%lu elements):\n", (unsigned long)ng);
     for (i = 0; i < ng; ++i) {
         printf("  ");
         Polynomial_print(g + i);

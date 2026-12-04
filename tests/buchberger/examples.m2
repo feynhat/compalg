@@ -34,6 +34,25 @@ showGB = (name, I) -> (
     print "";
 );
 
+-- cyclicIdeal R: the cyclic-n system in the n variables of R.  For
+-- d = 1..n-1 the sum over i of x_i x_{i+1} ... x_{i+d-1} (indices mod n),
+-- and x_0 x_1 ... x_{n-1} - 1.
+cyclicIdeal = R -> (
+    n := numgens R;
+    ideal(toList apply(1..n-1, d -> sum(n, i -> product(d, j -> R_((i+j)%n))))
+          | {product(n, i -> R_i) - 1})
+);
+
+-- katsuraIdeal R: the Katsura-n system in the n+1 variables u_0..u_n of R.
+-- For m = 0..n-1, sum over l = -n..n of u_|l| u_|m-l| = u_m (u_k = 0 for
+-- k > n), and u_0 + 2 (u_1 + ... + u_n) = 1.
+katsuraIdeal = R -> (
+    n := numgens R - 1;
+    u := k -> if abs k <= n then R_(abs k) else 0_R;
+    ideal(toList apply(0..n-1, m -> sum(-n..n, l -> u(l) * u(m - l)) - u(m))
+          | {R_0 + 2 * sum(1..n, l -> R_l) - 1})
+);
+
 -- twisted_cubic_lex.in: the twisted cubic (t, t^2, t^3), Lex.
 -- Negative leading coefficients in the input.
 R = ZZ/32003[x_0..x_2, MonomialOrder => Lex];
@@ -71,3 +90,16 @@ showGB("unit_ideal_lex.in", ideal(x_0*x_1 - 1, x_0*x_2, x_2 - 1));
 -- must be dropped and the other made monic: 3x^2 + 6y -> x^2 + 2y.
 R = ZZ/7[x_0..x_1, MonomialOrder => GLex];
 showGB("zero_generator_glex.in", ideal(0_R, 3*x_0^2 + 6*x_1));
+
+-- cyclic4_grevlex.in .. cyclic6_grevlex.in: the cyclic-n systems for
+-- n = 4, 5, 6 (cyclicIdeal above).  cyclic3_grevlex.in is the same system
+-- for n = 3, over ZZ/7.
+for n from 4 to 6 do (
+    R = ZZ/32003[x_0..x_(n-1), MonomialOrder => GRevLex];
+    showGB("cyclic" | toString n | "_grevlex.in", cyclicIdeal R));
+
+-- katsura2_grevlex.in .. katsura5_grevlex.in: the Katsura-n systems for
+-- n = 2..5 (katsuraIdeal above), in n+1 variables.
+for n from 2 to 5 do (
+    R = ZZ/32003[x_0..x_n, MonomialOrder => GRevLex];
+    showGB("katsura" | toString n | "_grevlex.in", katsuraIdeal R));

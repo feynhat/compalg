@@ -6,7 +6,7 @@
 
 int main(int argc, char **argv)
 {
-    size_t i, j, k, l, nterms, exp, N;
+    size_t i, j, k, l, nterms, N;
 
     if (argc != 2) {
         printf("usage: ./orthonormal N");

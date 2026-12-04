@@ -9,6 +9,14 @@ Run make:
 
     make
 
-To run the program for a particular problem from the assignment, run
+To test Buchberger's algorithm:
 
-    ./build/assignment1/problem9.c
+    $ ./build/buchberger_test < examples/gb/two_sided_orthonormal_4.in
+    > ...
+    > Time: 45.537 s
+
+To test F4:
+
+    $ ./build/f4_gb_test < examples/gb/two_sided_orthonormal_4.in
+    > ...
+    > Time: 4.435 s
